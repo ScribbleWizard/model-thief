@@ -1,0 +1,8 @@
+# Ambiente virtuale Python
+.venv/
+venv/
+
+# File compilati e cache di Python
+__pycache__/
+*.py[cod]
+*$py.class
