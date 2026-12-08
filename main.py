@@ -2,92 +2,18 @@
 ================================================================================
 FILE: main.py
 RUOLO NEL PROGETTO:
-    Punto di ingresso unico (Coordinatore) dell'intero progetto `model-thief`:
-
-    1. Controlla prima degli import scientifici che `numpy`, `matplotlib` e
-       `scikit-learn` siano installate nell'ambiente virtuale attivo, mostrando
-       altrimenti la guida passo-passo per configurare `.venv` e `pip`.
-    2. Controlla che il dataset `heart_failure_clinical_records_dataset.csv`
-       sia presente nella cartella e, se mancante, lo scarica automaticamente
-       dall'archivio pubblico UCI Machine Learning Repository.
-    3. Istanzia la `Vittima`, avvia l'attacco di `LadroDiModelli`, stampa il
-       riepilogo tabellato delle sessioni e la radiografia dei membri del
-       consiglio/modello finale.
-    4. Esegue il test supplementare finale e lancia `comparazione.py` per
-       produrre le tabelle dei parametri e i grafici in `output/`.
+    Coordinatore principale del progetto `model-thief`:
+    1. Istanzia la `Vittima` sul dataset locale Heart Failure;
+    2. Avvia l'attacco di `LadroDiModelli` e stampa il riepilogo delle sessioni
+       e la composizione del Modello Vincitore e del Consiglio (Comitato);
+    3. Esegue il test supplementare finale e lancia `comparazione.py` per
+       produrre tabelle e grafici in `output/`.
 ================================================================================
 """
 
-import io
-import os
-import sys
-import urllib.request
-import zipfile
-
-
-def verifica_librerie():
-    """
-    Controlla con `try / except` la disponibilita delle librerie esterne prima
-    di importare gli altri moduli del progetto, evitando errori criptici.
-    """
-    mancanti = []
-    for pacchetto, nome_pip in [
-        ("numpy", "numpy"),
-        ("matplotlib", "matplotlib"),
-        ("sklearn", "scikit-learn"),
-    ]:
-        try:
-            __import__(pacchetto)
-        except ImportError:
-            mancanti.append(nome_pip)
-
-    if len(mancanti) > 0:
-        print("=" * 72)
-        print("ATTENZIONE: mancano alcune librerie necessarie per avviare il progetto:")
-        print("  -> " + ", ".join(mancanti))
-        print("\nPer creare l'ambiente virtuale e installarle, esegui da terminale:")
-        print("  1) python -m venv .venv")
-        if os.name == "nt":
-            print("  2) .venv\\Scripts\\activate")
-        else:
-            print("  2) source .venv/bin/activate")
-        print("  3) python -m pip install -r requirements.txt")
-        print("=" * 72)
-        sys.exit(1)
-
-
-def assicura_dataset(percorso_csv):
-    """
-    Se il dataset CSV e gia nella cartella lo usa direttamente; altrimenti
-    scarica l'archivio ZIP ufficiale da UCI ed estrae il file `.csv`.
-    """
-    if os.path.exists(percorso_csv):
-        print(f"[Setup] Dataset trovato localmente: {os.path.basename(percorso_csv)}")
-        return
-
-    url_uci = "https://archive.ics.uci.edu/static/public/519/heart+failure+clinical_records.zip"
-    # URL ufficiale statico UCI (ID 519)
-    url_uci = "https://archive.ics.uci.edu/static/public/519/heart+failure+clinical+records.zip"
-    print("[Setup] Dataset locale non trovato. Avvio download da UCI Repository...")
-
-    try:
-        richiesta = urllib.request.Request(url_uci, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(richiesta, timeout=20) as risposta:
-            contenuto_zip = risposta.read()
-
-        with zipfile.ZipFile(io.BytesIO(contenuto_zip)) as archivio:
-            for nome_interno in archivio.namelist():
-                if nome_interno.endswith(".csv"):
-                    with open(percorso_csv, "wb") as file_dest:
-                        file_dest.write(archivio.read(nome_interno))
-                    print(f"[Setup] Dataset scaricato e salvato in: {percorso_csv}")
-                    return
-
-        raise FileNotFoundError("Nessun file .csv trovato nell'archivio scaricato.")
-    except Exception as errore:
-        print(f"[Errore] Impossibile scaricare automaticamente il dataset: {errore}")
-        print("Copia manualmente 'heart_failure_clinical_records_dataset.csv' in model-thief.")
-        sys.exit(1)
+from comparazione import esegui_comparazione
+from ladro import LadroDiModelli
+from vittima import PERCORSO_DATASET_DEFAULT, Vittima
 
 
 def stampa_tabella_sessioni(ladro):
@@ -163,24 +89,17 @@ def stampa_tabella_sessioni(ladro):
 
 
 def avvia_progetto():
-    """Sequenza principale: verifica ambiente -> Vittima -> Ladro -> Comparazione."""
-    verifica_librerie()
-
-    from comparazione import esegui_comparazione
-    from ladro import LadroDiModelli
-    from vittima import PERCORSO_DATASET_DEFAULT, Vittima
-
+    """Sequenza principale: Vittima -> Ladro -> Test Finale -> Comparazione."""
     print("=" * 78)
     print("SIMULAZIONE MODEL EXTRACTION ATTACK - SCENARIO BIOTECH (HEART FAILURE)")
     print("=" * 78)
     print("1) Inizializzazione della Vittima (SVM con dataset, medie e pesi segreti)...")
-    assicura_dataset(PERCORSO_DATASET_DEFAULT)
     vittima = Vittima(PERCORSO_DATASET_DEFAULT)
     print("   -> Vittima pronta. Esposto all'esterno il solo metodo .predici(dizionario).\n")
 
     print("2) Avvio del Ladro di Modelli (sondaggio limiti, batch adattivi, comitati di Reti Neurali)...")
     ladro = LadroDiModelli(vittima)
-    ladro.esegui_attacco(verboso=True)
+    ladro.esegui_attacco(stampa=True)
     stampa_tabella_sessioni(ladro)
 
     print("\n3) Generazione del batch supplementare finale e comparazione grafica/tabellare...")

@@ -19,9 +19,6 @@ Per collegare il tema informatico della sicurezza AI a un contesto scientifico e
 - **1 uscita binaria (`DEATH_EVENT`)**: `0` (basso rischio / sopravvivenza) oppure `1` (alto rischio / evento critico).
 - **Storia applicativa**: una startup medica espone via web il proprio algoritmo diagnostico proprietario; un concorrente interroga ripetutamente il servizio con pazienti sintetici per clonarne il comportamento senza possedere cartelle cliniche reali.
 
-### Scelta delle librerie
-Si è deciso di utilizzare esclusivamente **`numpy`**, **`matplotlib`** e **`scikit-learn`** (evitando `pandas`), così da restare allineati agli strumenti studiati nel corso e gestire il dataset direttamente come matrice numerica tramite `np.loadtxt`.
-
 ---
 
 ## 2. Ragionamento Progettuale e Motivazione delle Scelte
@@ -41,7 +38,7 @@ Durante il primo test sulla Vittima è emerso un problema bloccante: la SVM risp
 
 ### 2.3 Come ragiona il Ladro: sondaggio, confini e Rete Neurale universale
 1. **Scoperta dei limiti (Passo `0.1`)**: il Ladro legge prima eventuali informazioni pubbliche del modulo (`INFO_PUBBLICHE`, come i campi Sì/No e l'età) senza consumare query; per gli esami clinici i cui limiti sono nascosti, invia valori di prova intercettando gli errori con `try / except` e dimezza gli intervalli (ricerca dicotomica) fino a ricostruire `[min, max]` di tutti e 12 i parametri.
-2. **Dalle "derivate" alla memoria dei salti `0 ↔ 1`**: poiché `vittima.predici()` restituisce solo `0` oppure `1` (uno scalino secco e non una probabilità continua), una derivata numerica varrebbe `0` ovunque tranne sul bordo. L'idea di misurare la sensibilità dei parametri è stata quindi tradotta cercando nel batch le **coppie di punti opposti (`0` e `1`) più vicine tra loro**, salvando il punto medio sul confine insieme ai **singoli valori, alle coppie e ai terzetti** dei parametri che sono variati maggiormente nel salto (più gli eventuali errori di *cross-checking* tra Clone e Vittima).
+2. **Ricerca semplice dei confini `0 ↔ 1` (punto medio tra classi opposte)**: poiché `vittima.predici()` restituisce solo `0` oppure `1` (uno scalino secco e non una probabilità continua), per esplorare il confine in modo semplice ed efficace il Ladro pesca a caso un paziente che ha dato `0` e uno che ha dato `1`, calcola il loro punto medio `(paziente_0 + paziente_1) / 2` con una variazione casuale del `5%–15%`, e fa scegliere al Clone congelato i candidati più vicini al bordo (`probabilità ≈ 0.5`).
 3. **Scelta del modello Clone (`MLPClassifier` – Rete Neurale)**: il Ladro non deve dare per scontato che la Vittima sia una SVM. Una piccola Rete Neurale (*Multi-Layer Perceptron* a due strati nascosti `24 → 12`) funge da approssimatore generico capace di adattarsi a qualunque tipo di classificatore nascosto nella Vittima.
 
 ### 2.4 Batch da 50, filtro qualità contro il caso e gara tra Comitati
@@ -79,26 +76,23 @@ flowchart TD
 ## 4. Descrizione File per File
 
 ### `main.py` — Il Coordinatore
-- `verifica_librerie()`: controlla con `try / except` la presenza di `numpy`, `matplotlib` e `scikit-learn` prima di caricare gli altri moduli; se mancano, guida l'utente alla creazione di `.venv` e all'uso di `pip install -r requirements.txt`.
-- `assicura_dataset()`: verifica la presenza del CSV locale e, se assente, lo scarica ed estrae in automatico dall'archivio ZIP ufficiale UCI.
 - `stampa_tabella_sessioni()`: stampa la cronologia completa delle sessioni e la radiografia dei membri del Modello Vincitore e dell'ultimo Consiglio/Comitato (numero dati, split train/test, accuratezza interna, peso di voto e batch assegnati).
-- `avvia_progetto()`: esegue in ordine inizializzazione della Vittima, attacco del Ladro, test supplementare finale e generazione dei grafici.
+- `avvia_progetto()`: esegue in ordine inizializzazione della Vittima sul dataset locale, attacco del Ladro, test supplementare finale e generazione dei grafici.
 
 ### `vittima.py` — La Scatola Nera Proprietaria
 - Classe `Vittima`: espone `PARAMETRI`, `INFO_PUBBLICHE` e il solo metodo `.predici(dati_paziente)`.
 - Classe annidata `ModelloSegreto`: carica il CSV, salva in attributi privati `__dataset`, `__medie`, `__scaler` e `__modello` (`SVC`), valida tipi e range con `__controlla_valore()` e restituisce `0` o `1`.
 
 ### `sondaggio.py` — Esplorazione dello Spazio e Scelta degli Input
-- `scopri_limiti_parametri()` e `cerca_limiti_con_errori()`: implementano il Passo `0.1` combinando lettura dei metadati pubblici e ricerca dicotomica tramite errori del validatore.
-- `genera_punto_casuale()` e `genera_punto_vicino_confine()`: generano pazienti sintetici casuali oppure perturbazioni locali attorno ai punti/coppie/terzetti di confine salvati.
-- `aggiorna_memoria_confini()`: estrae da ogni batch le transizioni `0 ↔ 1` più ravvicinate e gli errori del *cross-checking*.
+- `scopri_limiti_parametri()`, `cerca_limiti_con_errori()` e `trova_bordo()`: implementano il Passo `0.1` combinando lettura dei metadati pubblici e una funzione unica di ricerca dicotomica verso il minimo (`verso = -1`) e verso il massimo (`verso = +1`).
+- `genera_punto_casuale()` e `genera_punto_medio_confine()`: generano pazienti sintetici casuali oppure punti intermedi `(paziente_0 + paziente_1) / 2` con una variazione del `5%–15%` attorno al confine `0 ↔ 1`.
 - `scegli_input_mirato()`: interroga il Clone congelato su 60 candidati per selezionare gli input della classe in minoranza più vicini alla frontiera decisionale (`probabilità ≈ 0.5`).
 
 ### `cloni.py` — Reti Neurali, Filtro Qualità e Comitati
 - `CloneSingolo`: incapsula `StandardScaler` + `MLPClassifier(hidden_layer_sizes=(24, 12))`.
-- `ModelloComitato`: gestisce la votazione ponderata tra uno o più `CloneSingolo`.
-- `addestra_e_controlla_qualita()`: esegue lo split 70/30 e applica le regole di scarto contro il caso e contro i modelli a risposta costante.
-- `prepara_modelli_in_gara()` e `valuta_su_tabella_intera()`: costruiscono il Comitato a $\approx \sqrt{N}$ gruppi (con secondo sfalcio) e il Modello Unico, valutandoli sul batch fresco.
+- `ModelloComitato`: gestisce la votazione ponderata tra uno o più `CloneSingolo` tramite `np.average`.
+- `selezionatore()`: esegue lo split 70/30, salva in automatico `info_addestramento` e applica le regole di scarto contro il caso e contro i modelli a risposta costante.
+- `preparatore_gara()` e `valuta_su_tabella_intera()`: costruiscono il Comitato a $\approx \sqrt{N}$ gruppi (con secondo sfalcio) e il Modello Unico, valutandoli sul batch fresco.
 
 ### `ladro.py` — Orchestratore dell'Attacco
 - Classe `LadroDiModelli`: mantiene lo stato complessivo dell'attacco, raccoglie le tabelle `v0..v12` con `__raccogli_tabella()`, coordina `esegui_attacco()`, espone `.predici()` sul modello clonato attivo e genera il batch indipendente finale con `esegui_test_finale()`.
@@ -106,7 +100,7 @@ flowchart TD
 ### `comparazione.py` — Analisi dei Parametri, Tabelle e Grafici
 - `stima_classifica_parametri()`: misura quanto ciascuno dei 12 parametri fa cambiare risposta al modello, ordinandoli dal `1°` al `12°`.
 - `stampa_tabelle_risultati()`: mostra a terminale la classifica dei parametri, i conteggi di accordo/errore sul test finale e un estratto delle interrogazioni.
-- `disegna_mappe_2d()`: seleziona i 3 parametri continui più influenti (`serum_creatinine`, `creatinine_phosphokinase`, `platelets`), costruisce i 3 grafici sovrapposti sulle coppie `1-2`, `1-3`, `2-3` passando solo i 2 parametri sugli assi e salva `output/confronto_mappe_2d.png`.
+- `mappe_2d()`: seleziona i 3 parametri continui più influenti, costruisce i 3 grafici sovrapposti sulle coppie `1-2`, `1-3`, `2-3` passando solo i 2 parametri sugli assi e salva `output/confronto_mappe_2d.png`.
 - `disegna_curva_fedelta()`: traccia l'evoluzione della fedeltà rispetto al numero di query in `output/curva_fedelta.png`.
 
 ---
@@ -115,11 +109,11 @@ flowchart TD
 
 1. **Dal campionamento cieco al bilanciamento `0 / 1`**:
    - Nel primo batch puramente casuale (`v0`), la Vittima risponde quasi sempre `1` (`1` zero contro `74` uni), perché estraendo numeri a caso su tutto il range fisiologico si cade spesso lontano dai valori tipici di un paziente sano.
-   - Il filtro qualità impedisce di fermarsi sul falso `98.7%` iniziale, e il bilanciatore attivo porta progressivamente i dati raccolti a un equilibrio quasi perfetto (`1.208` risposte `0` e `1.527` risposte `1` su `2.735` query).
-2. **Perché durante le sessioni l'accuratezza è `~75–82%` e nel test finale sale al `95.0%`**:
-   - Dalla Sessione 3 in poi, i batch `v_k` su cui si svolge la gara non sono punti generici, ma domande scelte **appositamente sul filo del confine `0 ↔ 1`** (i casi clinici più incerti in assoluto).
-   - Quando alla fine il Clone viene valutato sul **batch supplementare indipendente da 120 pazienti** distribuiti anche fuori dalla sola linea di confine, la fedeltà complessiva alla Vittima raggiunge il **`95.0%` (`114/120`)**.
-3. **Cosa insegnano le 3 Mappe 2D (`96.8%`, `75.1%`, `52.3%`)**:
-   - Nei grafici 2D vengono passati **solo i 2 parametri del grafico**, lasciando che Vittima e Clone riempiano gli altri 10 con le rispettive medie interne.
-   - Nella **Coppia 1-2** (`serum_creatinine` + `creatinine_phosphokinase`), entrambi i parametri principali sono forniti esplicitamente: i confini di Vittima e Clone quasi coincidono (**`96.8%`**).
-   - Nella **Coppia 2-3**, invece, viene omesso proprio il parametro più importante (`serum_creatinine`): la Vittima inserisce la vera media segreta dei pazienti (`1.39` mg/dL, valore sano → zona `0`), mentre il Clone — che non ha rubato le medie segrete del dataset — inserisce il punto centrale del range `[0.3, 12.0]`, cioè `6.15` mg/dL (valore critico → zona `1`), rispondendo `1` su tutta la mappa (**`52.3%`**). Questo dimostra visivamente come, per clonare anche il comportamento su dati incompleti, non basti rubare la frontiera decisionale ma servirebbe stimare anche le medie interne della Vittima.
+   - Il filtro qualità impedisce di fermarsi sul falso `98.7%` iniziale, e il bilanciatore attivo basato sui punti medi `(paziente_0 + paziente_1) / 2` porta i dati raccolti a un equilibrio perfetto (`1.410` risposte `0` e `1.413` risposte `1` su `2.823` query).
+2. **Perché durante le sessioni l'accuratezza è `~70–80%` e nel test finale sale al `93.3%`**:
+   - Dalla Sessione 3 in poi, i batch `v_k` su cui si svolge la gara non sono punti generici, ma domande scelte **appositamente sul filo del confine `0 ↔ 1`** (i casi clinici più incerti in assoluto). All'ultima sessione vince il **`comitato_3gruppi`** (consiglio di 3 Reti Neurali).
+   - Quando alla fine il Clone viene valutato sul **batch supplementare indipendente da 120 pazienti** distribuiti anche fuori dalla sola linea di confine, la fedeltà complessiva alla Vittima raggiunge il **`93.3%` (`112/120`, con errori perfettamente simmetrici: 4 falsi positivi e 4 falsi negativi)**.
+3. **Cosa insegnano le 3 Mappe 2D (`60.4%`, `95.2%`, `50.7%`)**:
+   - Nei grafici 2D vengono passati **solo i 2 parametri del grafico** (tra i 3 più influenti: `serum_creatinine`, `time`, `creatinine_phosphokinase`), lasciando che Vittima e Clone riempiano gli altri 10 con le rispettive medie interne.
+   - Nella **Coppia 1-3** (`serum_creatinine` + `creatinine_phosphokinase`), i due esami ematici chiave sono forniti esplicitamente: i confini di Vittima e Clone quasi coincidono (**`95.2%`**).
+   - Nella **Coppia 2-3** (`time` + `creatinine_phosphokinase`), invece, viene omesso proprio il parametro più importante (`serum_creatinine`): la Vittima inserisce la vera media segreta dei pazienti (`1.39` mg/dL, valore sano → ampia zona `0`), mentre il Clone — che non ha rubato le medie segrete del dataset — inserisce il punto centrale del range `[0.3, 12.0]`, cioè `6.15` mg/dL (valore critico → zona `0` ridotta a un solo angolo, **`50.7%`**). Questo dimostra visivamente come, per clonare anche il comportamento su dati incompleti, non basti rubare la frontiera decisionale ma servirebbe stimare anche le medie interne della Vittima.

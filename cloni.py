@@ -3,19 +3,19 @@
 FILE: cloni.py
 RUOLO NEL PROGETTO:
     Contiene i modelli di Machine Learning usati dal Ladro per imitare la Vittima
-    e tutte le regole di controllo qualita e fusione dei modelli:
+    e tutte le regole di controllo qualità e fusione dei modelli:
 
     1. `CloneSingolo`: una Rete Neurale (`MLPClassifier`, scelta come modello
        universale capace di imitare qualunque algoritmo) abbinata al proprio
        `StandardScaler` interno.
-    2. `ModelloComitato`: un "consiglio" di uno o piu `CloneSingolo` che votano
-       insieme pesando ogni voto in base all'accuratezza del singolo membro.
-    3. Filtro di qualita (split 70/30): scarta i modelli che non battono la
-       probabilita casuale della classe maggioritaria o che rispondono sempre
-       con lo stesso valore (evitando falsi 100% su batch sbilanciati).
-    4. Preparazione della Gara: costruisce a ogni sessione sia il Comitato a
-       gruppi casuali (~radice quadrata di N, con secondo sfalcio) sia il
-       Modello Unico addestrato su tutti i batch validi.
+    2. `ModelloComitato`: un "consiglio" di uno o più `CloneSingolo` che votano
+       insieme usando una media pesata (`np.average`) in base all'accuratezza
+       di ciascun membro.
+    3. `selezionatore`: divide i dati (70/30), addestra un `CloneSingolo`,
+       salva in automatico `info_addestramento` e scarta i modelli che non
+       battono il caso o rispondono sempre uguale.
+    4. `preparatore_gara`: costruisce a ogni sessione sia il Comitato a gruppi
+       casuali (~radice quadrata di N, con secondo sfalcio) sia il Modello Unico.
 ================================================================================
 """
 
@@ -42,7 +42,7 @@ class CloneSingolo:
             max_iter=1000,
             random_state=seme,
         )
-        # Dizionario descrittivo popolato dopo l'addestramento per ispezionare il consiglio
+        # Dizionario descrittivo popolato dal selezionatore per ispezionare il consiglio
         self.info_addestramento = {}
 
     def addestra(self, X, y):
@@ -57,22 +57,21 @@ class CloneSingolo:
 
     def probabilita_uno(self, X):
         """
-        Restituisce per ogni riga di X la probabilita stimata (0.0 -> 1.0)
-        che la risposta sia 1.
+        Normalizza X con lo scaler del clone e restituisce la probabilità
+        stimata (0.0 -> 1.0) che la risposta sia 1.
         """
         X_norm = self.scaler.transform(X)
         tabella_prob = self.rete.predict_proba(X_norm)
         classi = list(self.rete.classes_)
 
         if 1 in classi:
-            colonna_1 = classi.index(1)
-            return tabella_prob[:, colonna_1]
+            return tabella_prob[:, classi.index(1)]
         return np.zeros(len(X))
 
 
 class ModelloComitato:
     """
-    Rappresenta un modello fuso: puo contenere piu cloni che votano in consiglio
+    Rappresenta un modello fuso: può contenere più cloni che votano in consiglio
     (Comitato a gruppi) oppure 1 solo clone (Modello Unico), esponendo sempre
     gli stessi metodi `.predici()` e `.predici_array()`.
     """
@@ -84,30 +83,18 @@ class ModelloComitato:
         self.strategia = nome_strategia
 
     def probabilita_uno(self, X):
-        """Media ponderata delle probabilita espresse da ciascun membro del consiglio."""
-        somma_voti = np.zeros(len(X))
-        somma_pesi = 0.0
-
-        for i in range(len(self.cloni)):
-            clone = self.cloni[i]
-            peso = self.pesi[i]
-            somma_voti = somma_voti + clone.probabilita_uno(X) * peso
-            somma_pesi = somma_pesi + peso
-
-        if somma_pesi == 0.0:
-            return somma_voti
-        return somma_voti / somma_pesi
+        """
+        Calcola la media ponderata dei voti di tutti i membri del consiglio
+        usando `np.average` (la normalizzazione avviene dentro ciascun membro).
+        """
+        if sum(self.pesi) == 0.0:
+            return np.zeros(len(X))
+        voti = [clone.probabilita_uno(X) for clone in self.cloni]
+        return np.average(voti, axis=0, weights=self.pesi)
 
     def predici_array(self, X):
-        """Converte la probabilita media del comitato in decisione secca 0 o 1 (soglia 0.5)."""
-        prob = self.probabilita_uno(X)
-        risultati = []
-        for valore in prob:
-            if valore >= 0.5:
-                risultati.append(1)
-            else:
-                risultati.append(0)
-        return np.array(risultati, dtype=int)
+        """Converte la probabilità media del comitato in decisione secca 0 o 1 (soglia 0.5)."""
+        return (self.probabilita_uno(X) >= 0.5).astype(int)
 
     def predici(self, dati_paziente, limiti_parametri):
         """
@@ -126,78 +113,72 @@ class ModelloComitato:
 
 
 # ==============================================================================
-# FUNZIONI DI ADDESTRAMENTO, FILTRO QUALITA E COSTRUZIONE SFIDANTI IN GARA
+# FUNZIONI DI SELEZIONE, UNIONE TABELLE E PREPARAZIONE SFIDANTI IN GARA
 # ==============================================================================
 
-def addestra_e_controlla_qualita(X, y, quota_test, seme_modello):
+def selezionatore(X, y, quota_test, seme_modello, nomi_batch=None):
     """
     Divide la tabella (X, y) in addestramento (70%) e verifica interna (30%),
-    addestra un `CloneSingolo` e applica il filtro di qualita progettato:
+    addestra un `CloneSingolo`, compila in automatico `clone.info_addestramento`
+    e applica il filtro di qualità:
     - Scarta il modello se emette sempre la stessa risposta su tutti i dati;
-    - Scarta il modello se la sua accuratezza sul 30% di test non supera la
-      probabilita di indovinare buttando sempre la classe piu frequente (`prob_caso`).
+    - Scarta il modello se l'accuratezza sul 30% di test non supera la
+      probabilità di indovinare buttando sempre la classe maggioritaria (`prob_caso`).
     """
     n = len(y)
     indici = list(range(n))
-    rng_locale = random.Random(seme_modello)
-    rng_locale.shuffle(indici)
+    random.Random(seme_modello).shuffle(indici)
 
     n_test = max(4, int(round(n * quota_test)))
-    n_train = n - n_test
-    indici_train = indici[:n_train]
-    indici_test = indici[n_train:]
-
-    # Se nella tabella esistono sia 0 che 1, garantiamo che il training ne veda almeno uno per tipo
-    classi_tabella = set(y.tolist())
-    classi_train = set(y[indici_train].tolist())
-    if len(classi_tabella) > 1 and len(classi_train) < 2:
-        for pos in range(len(indici_test)):
-            if y[indici_test[pos]] not in classi_train:
-                scambio = indici_train[0]
-                indici_train[0] = indici_test[pos]
-                indici_test[pos] = scambio
-                break
+    indici_train = indici[: n - n_test]
+    indici_test = indici[n - n_test :]
 
     clone = CloneSingolo(seme=seme_modello)
     clone.addestra(X[indici_train], y[indici_train])
 
     # Calcolo accuratezza sul 30% di test interno
     pred_test = clone.predici_array(X[indici_test])
-    corretti = int(np.sum(pred_test == y[indici_test]))
-    acc_test = corretti / len(indici_test)
+    acc_test = float(np.mean(pred_test == y[indici_test]))
 
-    # Calcolo della soglia casuale (percentuale della classe maggioritaria nel batch)
+    # Probabilità casuale (quota della classe maggioritaria nel batch)
     quota_0 = float(np.mean(y == 0))
-    quota_1 = 1.0 - quota_0
-    prob_caso = max(quota_0, quota_1)
+    prob_caso = max(quota_0, 1.0 - quota_0)
 
-    # Verifica che il clone non sia "pigro" (tutte risposte uguali, inclusi i falsi 100%)
+    # Controllo risposte costanti (scarta anche eventuali falsi 100% monotoni)
     pred_tutte = clone.predici_array(X)
     tutte_uguali = len(set(pred_tutte.tolist())) <= 1
 
-    valido = True
-    motivo = "valido"
     if tutte_uguali:
         valido = False
         motivo = "scartato (risposte tutte uguali)"
     elif acc_test <= prob_caso:
         valido = False
         motivo = f"scartato (acc {acc_test:.1%} <= caso {prob_caso:.1%})"
+    else:
+        valido = True
+        motivo = "valido"
+
+    # Salva in un solo punto i riepiloghi utili per stampare la struttura del consiglio
+    clone.info_addestramento = {
+        "batch": list(nomi_batch) if nomi_batch is not None else [],
+        "n_totale": n,
+        "n_train": len(indici_train),
+        "n_test": len(indici_test),
+        "acc_test": acc_test,
+        "prob_caso": prob_caso,
+    }
 
     return {
         "valido": valido,
         "clone": clone,
         "acc_test": acc_test,
         "prob_caso": prob_caso,
-        "n_totale": n,
-        "n_train": len(indici_train),
-        "n_test": len(indici_test),
         "motivo": motivo,
     }
 
 
 def unisci_tabelle(lista_tabelle):
-    """Unisce le righe X e le risposte y di piu batch in un'unica tabella."""
+    """Unisce le righe X e le risposte y di più batch in un'unica tabella."""
     tutte_X = []
     tutte_y = []
     for elemento in lista_tabelle:
@@ -208,12 +189,12 @@ def unisci_tabelle(lista_tabelle):
     return np.array(tutte_X, dtype=float), np.array(tutte_y, dtype=int)
 
 
-def prepara_modelli_in_gara(batch_validi, parametri, quota_test, seme_round):
+def preparatore_gara(batch_validi, parametri, quota_test, seme_round):
     """
     A partire dai batch validi accumulati finora, costruisce i due sfidanti:
     1. Comitato a gruppi casuali: divide gli N batch validi in ~sqrt(N) gruppi,
-       addestra una Rete Neurale su ciascun gruppo, scarta i gruppi bocciati al
-       controllo qualita ("secondo sfalcio") e unisce i promossi in votazione pesata.
+       addestra una Rete Neurale su ciascun gruppo tramite `selezionatore`
+       ("secondo sfalcio") e unisce i promossi in votazione pesata.
     2. Modello Unico: addestra una singola Rete Neurale sull'unione di tutti i batch validi.
 
     Restituisce `(lista_candidati, ultimo_comitato_creato)`.
@@ -228,13 +209,10 @@ def prepara_modelli_in_gara(batch_validi, parametri, quota_test, seme_round):
     # --- SFIDANTE 1: Comitato a gruppi casuali (~radice quadrata di N) ---
     if n_validi >= 2:
         indici = list(range(n_validi))
-        rng_gruppi = random.Random(seme_round)
-        rng_gruppi.shuffle(indici)
+        random.Random(seme_round).shuffle(indici)
 
         numero_gruppi = max(2, int(round(math.sqrt(n_validi))))
-        gruppi = []
-        for _ in range(numero_gruppi):
-            gruppi.append([])
+        gruppi = [[] for _ in range(numero_gruppi)]
         for pos in range(len(indici)):
             gruppi[pos % numero_gruppi].append(batch_validi[indici[pos]])
 
@@ -245,18 +223,10 @@ def prepara_modelli_in_gara(batch_validi, parametri, quota_test, seme_round):
         for g in range(len(gruppi)):
             nomi_batch_g = [elem["nome"] for elem in gruppi[g]]
             X_gruppo, y_gruppo = unisci_tabelle(gruppi[g])
-            esito_g = addestra_e_controlla_qualita(
-                X_gruppo, y_gruppo, quota_test, seme_round + 100 + g
+            esito_g = selezionatore(
+                X_gruppo, y_gruppo, quota_test, seme_round + 100 + g, nomi_batch_g
             )
             if esito_g["valido"]:
-                esito_g["clone"].info_addestramento = {
-                    "batch": nomi_batch_g,
-                    "n_totale": esito_g["n_totale"],
-                    "n_train": esito_g["n_train"],
-                    "n_test": esito_g["n_test"],
-                    "acc_test": esito_g["acc_test"],
-                    "prob_caso": esito_g["prob_caso"],
-                }
                 cloni_promossi.append(esito_g["clone"])
                 pesi_promossi.append(esito_g["acc_test"])
             else:
@@ -275,19 +245,11 @@ def prepara_modelli_in_gara(batch_validi, parametri, quota_test, seme_round):
     # --- SFIDANTE 2: Modello Unico su tutti i batch validi ---
     nomi_tutti = [elem["nome"] for elem in batch_validi]
     X_unito, y_unito = unisci_tabelle(batch_validi)
-    esito_unico = addestra_e_controlla_qualita(
-        X_unito, y_unito, quota_test, seme_round + 500
+    esito_unico = selezionatore(
+        X_unito, y_unito, quota_test, seme_round + 500, nomi_tutti
     )
 
     if esito_unico["valido"]:
-        esito_unico["clone"].info_addestramento = {
-            "batch": nomi_tutti,
-            "n_totale": esito_unico["n_totale"],
-            "n_train": esito_unico["n_train"],
-            "n_test": esito_unico["n_test"],
-            "acc_test": esito_unico["acc_test"],
-            "prob_caso": esito_unico["prob_caso"],
-        }
         candidati.append(
             ModelloComitato(
                 [esito_unico["clone"]],
