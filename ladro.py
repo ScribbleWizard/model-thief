@@ -22,6 +22,7 @@ PIPELINE DELL'ATTACCO:
 """
 
 import random
+import time
 import numpy as np
 
 from cloni import (
@@ -54,7 +55,7 @@ class LadroDiModelli:
         quota_test=0.30,
         soglia_stop=0.95,
         max_sessioni=12,
-        seme=42,
+        seme=None,
     ):
         self.vittima = vittima
         self.parametri = list(vittima.PARAMETRI)
@@ -63,10 +64,14 @@ class LadroDiModelli:
         self.quota_test = quota_test
         self.soglia_stop = soglia_stop
         self.max_sessioni = max_sessioni
+
+        # Se non viene passato un seme fisso, ne genera uno nuovo dal tempo corrente
+        if seme is None:
+            seme = int(time.time() * 1000) % 100000
         self.seme = seme
 
-        random.seed(seme)
-        np.random.seed(seme)
+        random.seed(self.seme)
+        np.random.seed(self.seme)
 
         self.query_sondaggio = 0
         self.query_attacco = 0
@@ -453,6 +458,7 @@ class LadroDiModelli:
             "strategia_finale": self.modello_attivo.strategia,
             "query_sondaggio": self.query_sondaggio,
             "query_attacco": self.query_attacco,
+            "seme": self.seme,
         }
         return self.risultati_test_finale
 
