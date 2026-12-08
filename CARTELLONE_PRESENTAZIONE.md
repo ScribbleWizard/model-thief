@@ -40,7 +40,7 @@ Questo file organizza i testi, i numeri chiave, gli schemi e i punti di riflessi
 1. **Sondaggio Automatico dei Limiti (`Passo 0.1`)**
    Prima dell'attacco, il Ladro legge i campi pubblici e sonda i parametri nascosti dimezzando gli intervalli (*ricerca dicotomica* tramite gestione degli errori `try / except`) fino a scoprire i range accettati per tutti i 12 esami.
 2. **Caccia ai Confini e Bilanciamento `0 / 1`**
-   Campionando a caso escono quasi solo risposte `1` (`98.7%`). Il Ladro memorizza i punti, le coppie e i terzetti di parametri in cui la risposta salta **`0 ↔ 1`** e concentra le nuove domande sul confine per pareggiare le due classi.
+   Campionando a caso escono quasi solo risposte `1` (`98.7%`). Il Ladro prende un paziente `0` e un paziente `1` già osservati, esplora attorno al loro **punto medio `(paz_0 + paz_1) / 2`** e usa il Clone per scegliere nuove domande sul confine e pareggiare le due classi.
 3. **Filtro Anti-Illusione e Batch Adattivi (`50 → 100 → 200`)**
    Ogni clone viene testato su uno split `70/30`: se non batte la probabilità di indovinare a caso (classe maggioritaria) o risponde sempre uguale, viene **scartato**. Se l'apprendimento rallenta (`< +2%`), il batch raddoppia.
 4. **Gara Continua e Controllo Versioni (stile Git)**
@@ -54,16 +54,16 @@ Questo file organizza i testi, i numeri chiave, gli schemi e i punti di riflessi
 ## RIQUADRO 4 — Risultati Sperimentali e Grafici da Esporre
 
 ### Numeri in evidenza (Big Numbers per il cartellone)
-- **`95.0%` (`114 / 120`)**: Fedeltà raggiunta dal Clone sul batch supplementare finale indipendente a 12 parametri.
-- **`96.8%`**: Sovrapposizione della mappa decisionale 2D sui 2 parametri più influenti (`serum_creatinine` e `creatinine_phosphokinase`).
-- **`1.208` vs `1.527`**: Bilanciamento finale ottenuto tra risposte `0` e `1` (partendo da `1` contro `74` nel primo batch casuale!).
-- **`11 / 12`**: Batch promossi dal filtro di qualità su `2.735` interrogazioni complessive (~2 secondi di calcolo).
+- **`93.3%` (`112 / 120`)**: Fedeltà raggiunta dal Clone vincitore (**`comitato_3gruppi`**, consiglio di 3 Reti Neurali) sul batch supplementare finale indipendente a 12 parametri.
+- **`95.2%`**: Sovrapposizione della mappa decisionale 2D sui 2 esami del sangue principali (`serum_creatinine` e `creatinine_phosphokinase`).
+- **`1.410` vs `1.413`**: Bilanciamento finale 50/50 ottenuto tra risposte `0` e `1` (partendo da `1` contro `74` nel primo batch casuale!).
+- **`10 / 12`**: Batch promossi dal filtro di qualità su `2.823` interrogazioni complessive (~2 secondi di calcolo).
 
 ### I 2 Grafici da inserire nel cartellone (dalla cartella `output/`)
 1. **`output/curva_fedelta.png`**
-   - *Didascalia consigliata*: **"Andamento dell'attacco"**: durante le sessioni intermedie l'accuratezza oscilla attorno al `75–82%` perché i batch vengono generati deliberatamente *sulla linea di confine* (i casi più ambigui); sul test finale indipendente (pallino viola) la fedeltà globale sale al **`95.0%`**.
+   - *Didascalia consigliata*: **"Andamento dell'attacco"**: durante le sessioni intermedie l'accuratezza oscilla attorno al `70–80%` perché i batch vengono generati deliberatamente *sulla linea di confine* (i casi più ambigui); sul test finale indipendente (pallino viola) la fedeltà globale sale al **`93.3%`**.
 2. **`output/confronto_mappe_2d.png`**
-   - *Didascalia consigliata*: **"Confronto dei confini decisionali 2D (Coppie 1-2, 1-3, 2-3)"**: quando vengono forniti i due parametri principali (**Coppia 1-2**), il confine tratteggiato del Clone ricalca quello continuo della Vittima (**`96.8%`**). Quando invece `serum_creatinine` viene omesso (**Coppia 2-3**, **`52.3%`**), emerge l'effetto protettivo delle **medie segrete**: la Vittima usa la media reale dei pazienti sani (`1.39`), mentre il Clone usa la metà dell'intervallo clinico (`6.15`, zona ad alto rischio).
+   - *Didascalia consigliata*: **"Confronto dei confini decisionali 2D (Coppie 1-2, 1-3, 2-3)"**: quando vengono forniti insieme `serum_creatinine` e `creatinine_phosphokinase` (**Coppia 1-3**), il confine tratteggiato del Clone ricalca quello continuo della Vittima (**`95.2%`**). Quando invece `serum_creatinine` viene omesso (**Coppia 2-3**, **`50.7%`**), emerge l'effetto protettivo delle **medie segrete**: la Vittima usa la media reale dei pazienti sani (`1.39`), mentre il Clone usa la metà dell'intervallo clinico (`6.15`, zona ad alto rischio).
 
 ---
 

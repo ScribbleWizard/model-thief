@@ -25,7 +25,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
 
-# Individua automaticamente la cartella in cui si trova vittima.py, cosi il
+# Individua automaticamente la cartella in cui si trova vittima.py, così il
 # file CSV viene trovato correttamente indipendentemente da dove si lancia Python.
 CARTELLA_CORRENTE = os.path.dirname(os.path.abspath(__file__))
 PERCORSO_DATASET_DEFAULT = os.path.join(
@@ -36,28 +36,28 @@ PERCORSO_DATASET_DEFAULT = os.path.join(
 class Vittima:
     """
     Interfaccia pubblica della scatola nera.
-    Chiunque (utente umano o algoritmo Ladro) puo interrogarla solo passando
+    Chiunque (utente umano o algoritmo Ladro) può interrogarla solo passando
     un dizionario al metodo `.predici()`, senza poter leggere i pesi interni.
     """
 
     # Lista ordinata dei 12 parametri clinici corrispondenti alle prime 12 colonne del CSV
     PARAMETRI = [
-        "age",                       # Eta del paziente (anni)
-        "anaemia",                   # Presenza di anemia (0 = no, 1 = si)
+        "age",                       # Età del paziente (anni)
+        "anaemia",                   # Presenza di anemia (0 = no, 1 = sì)
         "creatinine_phosphokinase",  # Livello enzima CPK nel sangue (mcg/L)
-        "diabetes",                  # Presenza di diabete (0 = no, 1 = si)
+        "diabetes",                  # Presenza di diabete (0 = no, 1 = sì)
         "ejection_fraction",         # Frazione di eiezione cardiaca (%)
-        "high_blood_pressure",       # Pressione alta / ipertensione (0 = no, 1 = si)
+        "high_blood_pressure",       # Pressione alta / ipertensione (0 = no, 1 = sì)
         "platelets",                 # Piastrine nel sangue (piastrine/mL)
         "serum_creatinine",          # Creatinina sierica nel sangue (mg/dL)
         "serum_sodium",              # Sodio nel sangue (mEq/L)
         "sex",                       # Sesso biologico (0 = donna, 1 = uomo)
-        "smoking",                   # Fumatore (0 = no, 1 = si)
+        "smoking",                   # Fumatore (0 = no, 1 = sì)
         "time",                      # Giorni di osservazione clinica (follow-up)
     ]
 
     # Metadati visibili sul "modulo web" pubblico:
-    # - Per le caselle Si/No (binarie) e per l'eta i limiti sono noti;
+    # - Per le caselle Sì/No (binarie) e per l'età i limiti sono noti;
     # - Per i 6 esami clinici di laboratorio il modulo indica solo che sono numerici,
     #   mentre i limiti accettati dal server restano chiusi nel validatore interno.
     INFO_PUBBLICHE = {
@@ -101,7 +101,7 @@ class Vittima:
             # 1) Caricamento del CSV numerico (skiprows=1 salta l'intestazione testuale)
             self.__dataset = np.loadtxt(percorso_dataset, delimiter=",", skiprows=1)
 
-            # Separa la matrice degli input X (prime 12 colonne) dalle etichette y (13a colonna)
+            # Separa la matrice degli input X (prime 12 colonne) dalle etichette y (13ª colonna)
             X = self.__dataset[:, :12]
             y = self.__dataset[:, 12].astype(int)
 
@@ -114,7 +114,7 @@ class Vittima:
                 self.__medie[nome] = float(X[:, i].mean())
 
             # 3) Normalizzazione interna dei dati prima della SVM.
-            #    NOTA DI TRASPARENZA (supporto AI): StandardScaler e stato introdotto su
+            #    NOTA DI TRASPARENZA (supporto AI): StandardScaler è stato introdotto su
             #    suggerimento dell'AI per risolvere lo squilibrio di scala tra parametri molto
             #    grandi (es. platelets ~300.000) e parametri piccoli o binari (0/1), che
             #    altrimenti portava la SVM con kernel RBF a rispondere sempre 0.
@@ -137,13 +137,13 @@ class Vittima:
             numero = float(valore)
             tipo, minimo, massimo = self.__REGOLE_VALIDAZIONE[nome]
 
-            # Se il campo e binario, sono ammessi esclusivamente 0 oppure 1
+            # Se il campo è binario, sono ammessi esclusivamente 0 oppure 1
             if tipo == "binario":
                 if numero != 0.0 and numero != 1.0:
                     raise ValueError(f"Il parametro '{nome}' accetta solo 0 oppure 1.")
                 return numero
 
-            # Se il campo e numerico continuo, deve stare dentro [minimo, massimo]
+            # Se il campo è numerico continuo, deve stare dentro [minimo, massimo]
             if numero < minimo or numero > massimo:
                 raise ValueError(f"Valore fuori range per '{nome}'.")
 
