@@ -8,7 +8,9 @@ RUOLO NEL PROGETTO:
 
 PIPELINE DELL'ATTACCO:
     - Passo 0.1 : Scoperta dei tipi e dei limiti [min, max] dei 12 parametri.
-    - Passo 1.1 : Raccolta casuale della prima tabella `v0`.
+    - Passo 1.1 : Raccolta casuale della prima tabella `v0`, seguita dalla
+                  creazione del batch fisso di validazione/test (`batch_validazione`)
+                  usato per controllare lo stop al 95% e per il riepilogo finale.
     - Passo 2.1 || 2.2 : Selezione su `v0` mentre si raccoglie `v1` casuale.
     - Passo 3.1 || 3.2 (e sessioni successive):
         * Usa il clone precedente "congelato" e i punti medi tra esempi 0 e 1
@@ -55,6 +57,7 @@ class LadroDiModelli:
         quota_test=0.30,
         soglia_stop=0.95,
         max_sessioni=12,
+        campioni_controllo=120,
         seme=None,
     ):
         self.vittima = vittima
@@ -64,6 +67,7 @@ class LadroDiModelli:
         self.quota_test = quota_test
         self.soglia_stop = soglia_stop
         self.max_sessioni = max_sessioni
+        self.campioni_controllo = campioni_controllo
 
         # Se non viene passato un seme fisso, ne genera uno nuovo dal tempo corrente
         if seme is None:
@@ -84,74 +88,72 @@ class LadroDiModelli:
         self.esempi_zero = []
         self.esempi_uno = []
 
-        # Stato del miglior Clone in carica, ultimo comitato e cronologia versioni (stile Git)
+        # Stato del miglior Clone in carica, ultimo comitato e batch fisso di controllo
         self.modello_attivo = None
         self.ultimo_comitato_gara = None
-        self.punteggio_ponderato = 0.0
-        self.totale_esempi_testati = 0
-        self.cronologia_versioni = []
+        self.batch_validazione = None
         self.storia_fedelta = []
-        self.risultati_test_finale = None
 
     def __registra_esempio(self, riga_ordinata, risposta):
         """Salva gli esempi recenti di classe 0 e 1 per generare punti medi sul confine."""
         if risposta == 0:
             self.esempi_zero.append(riga_ordinata)
-            del self.esempi_zero[:-80]
+            if len(self.esempi_zero) > 80:
+                self.esempi_zero.pop(0)
         else:
             self.esempi_uno.append(riga_ordinata)
-            del self.esempi_uno[:-80]
+            if len(self.esempi_uno) > 80:
+                self.esempi_uno.pop(0)
 
-    def __registra_vincitore(self, sessione, modello, acc_fresca, peso_nuovo, peso_extra=0, acc_extra=0.0):
+    def __crea_batch_controllo(self, numero_campioni, conta_query=False):
         """
-        Aggiorna in un solo posto il modello attivo, la media ponderata cumulativa,
-        la cronologia delle versioni (stile Git) e lo storico della fedeltà.
+        Crea un batch di controllo indipendente (metà punti casuali nello spazio
+        e metà punti medi attorno al confine) interrogando la Vittima una sola volta.
+        """
+        pazienti_diz, righe_X, risposte_v = [], [], []
+        meta = numero_campioni // 2
+        for i in range(numero_campioni):
+            if i < meta:
+                punto = genera_punto_casuale(self.parametri, self.limiti_parametri)
+            else:
+                punto = genera_punto_medio_confine(
+                    self.parametri, self.limiti_parametri, self.esempi_zero, self.esempi_uno
+                )
+            diz = lista_a_dizionario(punto, self.parametri, self.limiti_parametri)
+            y_v = self.vittima.predici(diz)
+            if conta_query:
+                self.query_attacco += 1
+            pazienti_diz.append(diz)
+            righe_X.append([float(diz[nome]) for nome in self.parametri])
+            risposte_v.append(y_v)
+
+        return {
+            "pazienti": pazienti_diz,
+            "X": np.array(righe_X, dtype=float),
+            "y": np.array(risposte_v, dtype=int),
+        }
+
+    def __registra_e_verifica_stop(self, sessione, modello, acc_fresca):
+        """
+        Aggiorna il modello attivo, lo valuta sul batch fisso di validazione
+        e restituisce (acc_validazione, stop_raggiunto).
         """
         self.modello_attivo = modello
-        if self.totale_esempi_testati == 0 and peso_extra > 0:
-            self.punteggio_ponderato = (
-                acc_extra * peso_extra + acc_fresca * peso_nuovo
-            ) / (peso_extra + peso_nuovo)
-            self.totale_esempi_testati = peso_extra + peso_nuovo
-        elif self.totale_esempi_testati == 0:
-            self.punteggio_ponderato = acc_fresca
-            self.totale_esempi_testati = peso_nuovo
-        else:
-            self.punteggio_ponderato = (
-                self.punteggio_ponderato * self.totale_esempi_testati
-                + acc_fresca * peso_nuovo
-            ) / (self.totale_esempi_testati + peso_nuovo)
-            self.totale_esempi_testati += peso_nuovo
-
-        numero_ver = len(self.cronologia_versioni) + 1
-        self.cronologia_versioni.append(
-            {
-                "versione": f"v_git_{numero_ver}",
-                "strategia": modello.strategia,
-                "acc_batch_fresco": acc_fresca,
-                "punteggio_ponderato": self.punteggio_ponderato,
-                "query_attacco": self.query_attacco,
-                "modello": modello,
-            }
+        acc_validazione, piatto_val, batte_caso_val = valuta_su_tabella_intera(
+            modello, self.batch_validazione
         )
+
         self.storia_fedelta.append(
             {
                 "sessione": sessione,
                 "query_totali": self.query_attacco,
                 "acc_batch_fresco": acc_fresca,
-                "punteggio_ponderato": self.punteggio_ponderato,
+                "acc_validazione": acc_validazione,
                 "strategia": modello.strategia,
             }
         )
-
-    def __soglia_raggiunta(self, acc_fresca, batte_caso):
-        """Verifica se la soglia obiettivo (> 95% ma non 100%) è stata raggiunta davvero."""
-        return (
-            batte_caso
-            and acc_fresca >= self.soglia_stop
-            and self.punteggio_ponderato >= self.soglia_stop
-            and self.punteggio_ponderato < 1.0
-        )
+        stop = (not piatto_val) and batte_caso_val and acc_validazione >= self.soglia_stop
+        return acc_validazione, stop
 
     def __raccogli_tabella(self, nome_tabella, dimensione_target, modalita_mirata, clone_congelato):
         """
@@ -165,8 +167,11 @@ class LadroDiModelli:
         tetto_extra = meta
         minimo_opposti = max(2, dimensione_target // 20)
 
-        totale_storico_0 = sum(int(np.sum(t["y"] == 0)) for t in self.tabelle_vittima)
-        totale_storico_1 = sum(int(np.sum(t["y"] == 1)) for t in self.tabelle_vittima)
+        totale_storico_0 = 0
+        totale_storico_1 = 0
+        for tabella in self.tabelle_vittima:
+            totale_storico_0 += int(np.sum(tabella["y"] == 0))
+            totale_storico_1 += int(np.sum(tabella["y"] == 1))
 
         righe_X = []
         righe_y = []
@@ -259,11 +264,13 @@ class LadroDiModelli:
         if stampa:
             print(f"[0.1] Limiti dei 12 parametri acquisiti (query sondaggio: {self.query_sondaggio}).")
 
-        # --- PASSO 1.1: Prima raccolta casuale -> v0 ---
+        # --- PASSO 1.1: Prima raccolta casuale -> v0 + creazione batch fisso di validazione ---
         v0 = self.__raccogli_tabella("v0", self.dimensione_batch, False, None)
         self.tabelle_vittima.append(v0)
+        self.batch_validazione = self.__crea_batch_controllo(self.campioni_controllo, conta_query=True)
         if stampa:
             print(f"[1.1] Raccolta v0: {len(v0['y'])} campioni (0: {int(np.sum(v0['y'] == 0))}, 1: {int(np.sum(v0['y'] == 1))}).")
+            print(f"      Creato batch fisso di validazione/test ({self.campioni_controllo} campioni).")
 
         # --- PASSO 2.1 || 2.2: Selezione su v0 + raccolta casuale v1 ---
         esito_c0 = selezionatore(v0["X"], v0["y"], self.quota_test, self.seme + 10, ["v0"])
@@ -283,21 +290,20 @@ class LadroDiModelli:
 
         punteggio_precedente = 0.0
         if len(candidati) > 0:
-            acc_v1, piatto_v1, batte_caso_v1 = valuta_su_tabella_intera(candidati[0], v1)
-            peso_v0 = max(4, int(round(len(v0["y"]) * self.quota_test)))
-            self.__registra_vincitore(1, candidati[0], acc_v1, len(v1["y"]), peso_v0, esito_c0["acc_test"])
+            acc_v1, _, _ = valuta_su_tabella_intera(candidati[0], v1)
+            acc_validazione, stop = self.__registra_e_verifica_stop(1, candidati[0], acc_v1)
             punteggio_precedente = acc_v1
 
             if stampa:
                 print(
                     f"[2.1||2.2] Clone c0 ({esito_c0['motivo']}) | "
                     f"Test su v1 ({len(v1['y'])} campioni): {acc_v1:.1%} | "
-                    f"Media ponderata: {self.punteggio_ponderato:.1%}."
+                    f"Validazione fissa: {acc_validazione:.1%}."
                 )
 
-            if (not piatto_v1) and esito_c0["acc_test"] >= self.soglia_stop and self.__soglia_raggiunta(acc_v1, batte_caso_v1):
+            if stop:
                 if stampa:
-                    print("[STOP] Soglia 95% superata e confermata su v1!")
+                    print(f"[STOP] Soglia 95% superata su validazione ({acc_validazione:.1%}) già alla sessione 1!")
                 return self.modello_attivo
         elif stampa:
             print(f"[2.1||2.2] Clone c0 {esito_c0['motivo']} -> nessun modello ancora promosso.")
@@ -358,36 +364,35 @@ class LadroDiModelli:
             # Gara su tutto il batch fresco (mai visto in addestramento)
             miglior_modello = None
             miglior_acc = -1.0
-            miglior_batte_caso = False
             riassunto_gara = []
 
             for sfidante in opzioni_in_gara:
-                acc_fresca, piatto, batte_caso = valuta_su_tabella_intera(sfidante, tabella_fresca)
+                acc_fresca, piatto, _ = valuta_su_tabella_intera(sfidante, tabella_fresca)
                 riassunto_gara.append(f"{sfidante.strategia}={acc_fresca:.1%}")
                 if (not piatto) and acc_fresca > miglior_acc:
                     miglior_acc = acc_fresca
                     miglior_modello = sfidante
-                    miglior_batte_caso = batte_caso
 
+            acc_validazione, stop = 0.0, False
             if miglior_modello is not None:
-                self.__registra_vincitore(sessione, miglior_modello, miglior_acc, len(tabella_fresca["y"]))
+                acc_validazione, stop = self.__registra_e_verifica_stop(sessione, miglior_modello, miglior_acc)
 
             if stampa:
-                n0_f = int(np.sum(tabella_fresca["y"] == 0))
-                n1_f = int(np.sum(tabella_fresca["y"] == 1))
+                n_zero = int(np.sum(tabella_fresca["y"] == 0))
+                n_uno = int(np.sum(tabella_fresca["y"] == 1))
                 testo_gara = " vs ".join(riassunto_gara) if len(riassunto_gara) > 0 else "nessun candidato"
                 nome_vincitore = self.modello_attivo.strategia if self.modello_attivo else "Nessuno"
                 print(
                     f"[Sessione {sessione}] Clone su {tabella_precedente['nome']}: {esito_singolo['motivo']} "
-                    f"| Nuova {nome_nuova_tabella}: {len(tabella_fresca['y'])} campioni (0:{n0_f}, 1:{n1_f})\n"
+                    f"| Nuova {nome_nuova_tabella}: {len(tabella_fresca['y'])} campioni (0:{n_zero}, 1:{n_uno})\n"
                     f"   -> Gara su {nome_nuova_tabella}: {testo_gara}\n"
-                    f"   -> Vincitore: {nome_vincitore} | Ponderata: {self.punteggio_ponderato:.1%} "
+                    f"   -> Vincitore: {nome_vincitore} | Validazione: {acc_validazione:.1%} "
                     f"(Query totali: {self.query_attacco})"
                 )
 
-            if miglior_modello is not None and self.__soglia_raggiunta(miglior_acc, miglior_batte_caso):
+            if stop:
                 if stampa:
-                    print(f"[STOP] Obiettivo raggiunto alla sessione {sessione}: fedeltà ponderata {self.punteggio_ponderato:.2%}!")
+                    print(f"[STOP] Obiettivo raggiunto alla sessione {sessione}: validazione {acc_validazione:.1%}!")
                 break
 
             # Se il punteggio migliora di meno del 2%, raddoppia la dimensione del batch
@@ -411,44 +416,25 @@ class LadroDiModelli:
             raise RuntimeError("Nessun modello attivo: eseguire prima esegui_attacco().")
         return self.modello_attivo.predici(dati_paziente, self.limiti_parametri)
 
-    def esegui_test_finale(self, numero_campioni=100):
+    def esegui_test_finale(self):
         """
-        Genera un batch supplementare finale totalmente indipendente (metà punti
-        casuali in tutto lo spazio + metà punti medi attorno al confine)
-        e raccoglie le risposte di Vittima e Clone per `comparazione.py`.
+        Valuta il Clone finale sul `batch_validazione` fisso creato dopo `v0`
+        (mai usato in addestramento) e prepara il riepilogo per `comparazione.py`.
         """
         if self.modello_attivo is None:
             raise RuntimeError("Eseguire prima esegui_attacco() per ottenere un modello attivo.")
 
-        pazienti_diz = []
-        righe_X = []
-        risposte_vittima = []
-        risposte_clone = []
+        if self.batch_validazione is None:
+            self.batch_validazione = self.__crea_batch_controllo(
+                self.campioni_controllo, conta_query=False
+            )
 
-        meta = numero_campioni // 2
-        for i in range(numero_campioni):
-            if i < meta:
-                punto = genera_punto_casuale(self.parametri, self.limiti_parametri)
-            else:
-                punto = genera_punto_medio_confine(
-                    self.parametri, self.limiti_parametri, self.esempi_zero, self.esempi_uno
-                )
+        X_finale = self.batch_validazione["X"]
+        y_vittima_arr = self.batch_validazione["y"]
+        y_clone_arr = self.modello_attivo.predici_array(X_finale)
 
-            diz = lista_a_dizionario(punto, self.parametri, self.limiti_parametri)
-            y_v = self.vittima.predici(diz)
-            y_c = self.predici(diz)
-
-            pazienti_diz.append(diz)
-            righe_X.append([float(diz[nome]) for nome in self.parametri])
-            risposte_vittima.append(y_v)
-            risposte_clone.append(y_c)
-
-        X_finale = np.array(righe_X, dtype=float)
-        y_vittima_arr = np.array(risposte_vittima, dtype=int)
-        y_clone_arr = np.array(risposte_clone, dtype=int)
-
-        self.risultati_test_finale = {
-            "pazienti": pazienti_diz,
+        return {
+            "pazienti": self.batch_validazione["pazienti"],
             "X": X_finale,
             "y_vittima": y_vittima_arr,
             "y_clone": y_clone_arr,
@@ -460,7 +446,6 @@ class LadroDiModelli:
             "query_attacco": self.query_attacco,
             "seme": self.seme,
         }
-        return self.risultati_test_finale
 
 
 if __name__ == "__main__":

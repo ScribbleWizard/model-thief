@@ -3,17 +3,17 @@
 FILE: comparazione.py
 RUOLO NEL PROGETTO:
     Analizza e visualizza la qualità del Clone estratto dal Ladro rispetto alla
-    Vittima originale, salvando tutto in modo ordinato nella cartella `output/`:
+    Vittima originale, salvando ogni esecuzione in una sottocartella dedicata
+    `output/run_1/`, `output/run_2/`, ... così da non sovrascrivere le run precedenti:
 
-    1. Classifica automatica dei 12 parametri (dal più significativo 1 al 12);
-    2. Mappe decisionali 2D sovrapposte (`mappe_2d` -> `confronto_mappe_2d.png`);
+    1. Classifica automatica dei 12 parametri (`calcola_influenza_parametri`);
+    2. Mappe decisionali 2D sovrapposte (`disegna_mappe_2d` -> `confronto_mappe_2d.png`);
     3. Curva di fedeltà (`disegna_curva_fedelta` -> `curva_fedelta.png`);
-    4. Report completo in Markdown (`salva_report_markdown` -> `report_simulazione.md`)
-       con tabelle, struttura del consiglio, commento e grafici incorporati.
+    4. Riepilogo stampato in console (`stampa_riepilogo_console`) con sessioni,
+       struttura del modello/comitato, classifica parametri, risultati e commento.
 ================================================================================
 """
 
-from datetime import datetime
 import os
 import matplotlib
 
@@ -26,33 +26,38 @@ from matplotlib.patches import Patch
 import numpy as np
 
 
-def stima_classifica_parametri(ladro, risultati_finali):
+def prendi_influenza(voce):
+    """Restituisce il valore di influenza per ordinare la classifica dei parametri."""
+    return voce["influenza"]
+
+
+def calcola_influenza_parametri(ladro, risultati_finali):
     """
     Stima l'influenza di ciascuno dei 12 parametri scorrendone i valori dal
-    minimo al massimo su un campione di pazienti del test finale e contando
-    in quale percentuale di casi la variazione fa scattare un cambio 0 <-> 1.
+    minimo al massimo su un campione di pazienti e contando in quale percentuale
+    di casi la variazione fa scattare un cambio di risposta 0 <-> 1.
     """
-    X_base = risultati_finali["X"]
+    matrice_test = risultati_finali["X"]
     limiti = risultati_finali["limiti_parametri"]
     parametri = ladro.parametri
 
-    n_campioni = min(40, len(X_base))
-    X_campione = X_base[:n_campioni]
+    n_campioni = min(40, len(matrice_test))
+    campione = matrice_test[:n_campioni]
 
     classifica = []
-    for col in range(len(parametri)):
-        nome = parametri[col]
+    for indice_param in range(len(parametri)):
+        nome = parametri[indice_param]
         info = limiti[nome]
         valori_test = [0.0, 1.0] if info["tipo"] == "binario" else list(np.linspace(info["min"], info["max"], 8))
 
         cambi_risposta = 0
-        for r in range(n_campioni):
+        for riga in range(n_campioni):
             risposte_osservate = set()
-            for val in valori_test:
-                copia_riga = list(X_campione[r])
-                copia_riga[col] = float(val)
-                pred = int(ladro.modello_attivo.predici_array(np.array([copia_riga]))[0])
-                risposte_osservate.add(pred)
+            for valore in valori_test:
+                copia_riga = list(campione[riga])
+                copia_riga[indice_param] = float(valore)
+                risposta = int(ladro.modello_attivo.predici_array(np.array([copia_riga]))[0])
+                risposte_osservate.add(risposta)
 
             if len(risposte_osservate) > 1:
                 cambi_risposta += 1
@@ -67,11 +72,11 @@ def stima_classifica_parametri(ladro, risultati_finali):
             }
         )
 
-    classifica.sort(key=lambda elem: elem["influenza"], reverse=True)
+    classifica.sort(key=prendi_influenza, reverse=True)
     return classifica
 
 
-def seleziona_tre_parametri_per_grafici(classifica):
+def scegli_tre_parametri_continui(classifica):
     """Estrae i primi 3 parametri numerici continui (1, 2, 3) per le coppie 1-2, 1-3, 2-3."""
     scelti = []
     for voce in classifica:
@@ -83,12 +88,12 @@ def seleziona_tre_parametri_per_grafici(classifica):
 
 
 def genera_commento_finale(accuratezza_test_12d, percentuali_mappe_2d, tre_parametri):
-    """Prepara il commento testuale inserito sotto le mappe 2D e nel report Markdown."""
+    """Prepara il commento testuale inserito sotto le mappe 2D e stampato in console."""
     media_2d = sum(percentuali_mappe_2d) / len(percentuali_mappe_2d)
     acc_12d_perc = accuratezza_test_12d * 100.0
 
     return (
-        f"Commento risultati: sui pazienti completi a 12 parametri del test finale indipendente, "
+        f"Commento risultati: sui pazienti completi a 12 parametri del batch di validazione finale, "
         f"il Clone riproduce la Vittima nel {acc_12d_perc:.1f}% dei casi.\n"
         f"Nelle 3 mappe 2D (passando solo le coppie tra '{tre_parametri[0]}', '{tre_parametri[1]}' "
         f"e '{tre_parametri[2]}' e lasciando a ciascun modello le proprie medie per gli altri 10 campi), "
@@ -97,7 +102,7 @@ def genera_commento_finale(accuratezza_test_12d, percentuali_mappe_2d, tre_param
     )
 
 
-def mappe_2d(vittima, ladro, risultati_finali, tre_parametri, cartella_output):
+def disegna_mappe_2d(vittima, ladro, risultati_finali, tre_parametri, cartella_output):
     """
     Disegna 3 mappe decisionali 2D affiancate e sovrapposte sulle coppie (1-2, 1-3, 2-3)
     usando nomi di colori base e interrogando Vittima e Clone solo sui 2 parametri del grafico.
@@ -124,8 +129,8 @@ def mappe_2d(vittima, ladro, risultati_finali, tre_parametri, cartella_output):
 
     percentuali_successo = []
 
-    for idx_grafico, (etichetta_coppia, param_x, param_y) in enumerate(coppie):
-        ax = assi[idx_grafico]
+    for indice, (etichetta_coppia, param_x, param_y) in enumerate(coppie):
+        ax = assi[indice]
         valori_x = np.linspace(limiti[param_x]["min"], limiti[param_x]["max"], risoluzione)
         valori_y = np.linspace(limiti[param_y]["min"], limiti[param_y]["max"], risoluzione)
 
@@ -134,22 +139,22 @@ def mappe_2d(vittima, ladro, risultati_finali, tre_parametri, cartella_output):
         mappa_confronto = np.zeros((risoluzione, risoluzione), dtype=int)
 
         uguali = 0
-        for r in range(risoluzione):
-            for c in range(risoluzione):
-                diz_2d = {param_x: float(valori_x[c]), param_y: float(valori_y[r])}
-                risp_v = vittima.predici(diz_2d)
-                risp_c = ladro.predici(diz_2d)
+        for riga in range(risoluzione):
+            for colonna in range(risoluzione):
+                paziente_2d = {param_x: float(valori_x[colonna]), param_y: float(valori_y[riga])}
+                risposta_vittima = vittima.predici(paziente_2d)
+                risposta_clone = ladro.predici(paziente_2d)
 
-                mappa_vittima[r, c] = risp_v
-                mappa_clone[r, c] = risp_c
+                mappa_vittima[riga, colonna] = risposta_vittima
+                mappa_clone[riga, colonna] = risposta_clone
 
-                if risp_v == risp_c:
+                if risposta_vittima == risposta_clone:
                     uguali += 1
-                    mappa_confronto[r, c] = 0 if risp_v == 0 else 1
-                elif risp_v == 0 and risp_c == 1:
-                    mappa_confronto[r, c] = 2
+                    mappa_confronto[riga, colonna] = 0 if risposta_vittima == 0 else 1
+                elif risposta_vittima == 0 and risposta_clone == 1:
+                    mappa_confronto[riga, colonna] = 2
                 else:
-                    mappa_confronto[r, c] = 3
+                    mappa_confronto[riga, colonna] = 3
 
         perc_successo = (uguali / (risoluzione * risoluzione)) * 100.0
         percentuali_successo.append(perc_successo)
@@ -187,12 +192,11 @@ def mappe_2d(vittima, ladro, risultati_finali, tre_parametri, cartella_output):
     )
 
     plt.tight_layout(rect=[0.0, 0.11, 1.0, 0.85])
-    os.makedirs(cartella_output, exist_ok=True)
     percorso_mappa = os.path.join(cartella_output, "confronto_mappe_2d.png")
     plt.savefig(percorso_mappa, dpi=150)
     plt.close(fig)
 
-    return percorso_mappa, percentuali_successo, commento
+    return percorso_mappa, commento
 
 
 def disegna_curva_fedelta(risultati_finali, soglia_stop, cartella_output):
@@ -201,13 +205,13 @@ def disegna_curva_fedelta(risultati_finali, soglia_stop, cartella_output):
     if len(storia) == 0:
         return None
 
-    query = [p["query_totali"] for p in storia]
-    acc_fresca = [p["acc_batch_fresco"] * 100.0 for p in storia]
-    acc_ponderata = [p["punteggio_ponderato"] * 100.0 for p in storia]
+    query = [passo["query_totali"] for passo in storia]
+    acc_fresca = [passo["acc_batch_fresco"] * 100.0 for passo in storia]
+    acc_validazione = [passo["acc_validazione"] * 100.0 for passo in storia]
 
     fig, ax = plt.subplots(figsize=(8.5, 5.0))
-    ax.plot(query, acc_fresca, marker="o", linewidth=1.8, color="blue", label="Accuratezza su batch fresco")
-    ax.plot(query, acc_ponderata, marker="s", linewidth=2.2, color="green", label="Media ponderata cumulativa")
+    ax.plot(query, acc_fresca, marker="o", linewidth=1.8, color="blue", label="Accuratezza su batch fresco (confine)")
+    ax.plot(query, acc_validazione, marker="s", linewidth=2.2, color="green", label="Accuratezza su validazione fissa")
     ax.axhline(soglia_stop * 100.0, color="red", linestyle="--", linewidth=1.5, label=f"Soglia stop ({soglia_stop * 100:.0f}%)")
     ax.scatter(
         [risultati_finali["query_attacco"]],
@@ -215,7 +219,7 @@ def disegna_curva_fedelta(risultati_finali, soglia_stop, cartella_output):
         color="purple",
         s=90,
         zorder=5,
-        label=f"Test supplementare finale ({risultati_finali['accuratezza'] * 100:.1f}%)",
+        label=f"Validazione finale ({risultati_finali['accuratezza'] * 100:.1f}%)",
     )
 
     ax.set_title("Fedeltà del Clone al crescere delle interrogazioni alla Vittima")
@@ -226,7 +230,6 @@ def disegna_curva_fedelta(risultati_finali, soglia_stop, cartella_output):
     ax.legend(loc="lower right")
 
     plt.tight_layout()
-    os.makedirs(cartella_output, exist_ok=True)
     percorso_curva = os.path.join(cartella_output, "curva_fedelta.png")
     plt.savefig(percorso_curva, dpi=150)
     plt.close(fig)
@@ -234,173 +237,126 @@ def disegna_curva_fedelta(risultati_finali, soglia_stop, cartella_output):
     return percorso_curva
 
 
-def __formatta_membri_markdown(modello):
-    """Restituisce le righe Markdown con i dettagli dei membri di un modello o comitato."""
-    righe = []
-    for idx, clone in enumerate(modello.cloni):
-        info = getattr(clone, "info_addestramento", {})
-        elenco_b = ", ".join(info.get("batch", []))
-        righe.append(
-            f"- **Membro {idx + 1}**: dati totali `{info.get('n_totale', '?')}` "
-            f"(train `{info.get('n_train', '?')}`, test `{info.get('n_test', '?')}`) · "
-            f"accuratezza interna `{info.get('acc_test', 0.0) * 100:.1f}%` "
-            f"(caso `{info.get('prob_caso', 0.0) * 100:.1f}%`) · "
-            f"peso voto `{modello.pesi[idx] * 100:.1f}%` · batch `[{elenco_b}]`"
+def stampa_membri(modello):
+    """Stampa in console i dettagli dei singoli membri di un modello o comitato."""
+    for indice, clone in enumerate(modello.cloni):
+        info = clone.info_addestramento
+        nomi_batch = ", ".join(info.get("batch", []))
+        print(
+            f"  - Membro {indice + 1}: dati totali {info.get('n_totale', '?')} "
+            f"(train {info.get('n_train', '?')}, test {info.get('n_test', '?')}) | "
+            f"acc interna {info.get('acc_test', 0.0) * 100:.1f}% "
+            f"(caso {info.get('prob_caso', 0.0) * 100:.1f}%) | "
+            f"peso voto {modello.pesi[indice] * 100:.1f}% | batch [{nomi_batch}]"
         )
-    return righe
 
 
-def salva_report_markdown(ladro, risultati_finali, classifica, tre_parametri, commento, cartella_output):
-    """
-    Scrive l'intero riepilogo finale (sessioni, struttura del consiglio, classifica
-    dei 12 parametri, test indipendente e grafici) in `output/report_simulazione.md`.
-    """
-    tot_0 = sum(int(np.sum(t["y"] == 0)) for t in ladro.tabelle_vittima)
-    tot_1 = sum(int(np.sum(t["y"] == 1)) for t in ladro.tabelle_vittima)
+def stampa_riepilogo_console(ladro, risultati_finali, classifica, tre_parametri, commento):
+    """Stampa in console il riepilogo completo della simulazione (senza file di testo)."""
+    tot_0 = 0
+    tot_1 = 0
+    for tabella in ladro.tabelle_vittima:
+        tot_0 += int(np.sum(tabella["y"] == 0))
+        tot_1 += int(np.sum(tabella["y"] == 1))
 
-    y_v = risultati_finali["y_vittima"]
-    y_c = risultati_finali["y_clone"]
-    totale = len(y_v)
-    entrambi_0 = int(np.sum((y_v == 0) & (y_c == 0)))
-    entrambi_1 = int(np.sum((y_v == 1) & (y_c == 1)))
-    vittima_0_clone_1 = int(np.sum((y_v == 0) & (y_c == 1)))
-    vittima_1_clone_0 = int(np.sum((y_v == 1) & (y_c == 0)))
+    risposte_vittima = risultati_finali["y_vittima"]
+    risposte_clone = risultati_finali["y_clone"]
+    totale = len(risposte_vittima)
+    entrambi_0 = int(np.sum((risposte_vittima == 0) & (risposte_clone == 0)))
+    entrambi_1 = int(np.sum((risposte_vittima == 1) & (risposte_clone == 1)))
+    vittima_0_clone_1 = int(np.sum((risposte_vittima == 0) & (risposte_clone == 1)))
+    vittima_1_clone_0 = int(np.sum((risposte_vittima == 1) & (risposte_clone == 0)))
     concordi = entrambi_0 + entrambi_1
 
-    data_ora = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-    righe = [
-        "# Report Simulazione — Ladro di Modelli",
-        "",
-        f"- **Data e ora**: {data_ora}",
-        f"- **Seme casuale utilizzato**: `{risultati_finali.get('seme', ladro.seme)}`",
-        f"- **Query di sondaggio limiti**: `{ladro.query_sondaggio}`",
-        f"- **Query di attacco**: `{ladro.query_attacco}` (classe `0`: `{tot_0}`, classe `1`: `{tot_1}`)",
-        f"- **Batch promossi dal filtro**: `{len(ladro.batch_validi)}` su `{len(ladro.tabelle_vittima) - 1}` valutati",
-        f"- **Versioni salvate (stile Git)**: `{len(ladro.cronologia_versioni)}`",
-        "",
-        "---",
-        "",
-        "## 1. Riepilogo delle Sessioni di Attacco",
-        "",
-        "| Sessione | Query totali | Batch fresco | Media ponderata | Strategia vincitrice |",
-        "| :---: | :---: | :---: | :---: | :--- |",
-    ]
+    print("\n" + "=" * 70)
+    print("RIEPILOGO SIMULAZIONE - LADRO DI MODELLI")
+    print("=" * 70)
+    print(f"Seme casuale           : {risultati_finali.get('seme', ladro.seme)}")
+    print(f"Query sondaggio limiti : {ladro.query_sondaggio}")
+    print(f"Query attacco          : {ladro.query_attacco} (classe 0: {tot_0}, classe 1: {tot_1})")
+    print(f"Batch promossi         : {len(ladro.batch_validi)} su {len(ladro.tabelle_vittima) - 1} valutati")
+    print(f"Versioni salvate (Git) : {len(ladro.storia_fedelta)}")
 
-    for s in ladro.storia_fedelta:
-        righe.append(
-            f"| {s['sessione']} | {s['query_totali']} | {s['acc_batch_fresco'] * 100:.1f}% | "
-            f"{s['punteggio_ponderato'] * 100:.1f}% | `{s['strategia']}` |"
+    print("\n--- 1. Sessioni di attacco ---")
+    for sessione in ladro.storia_fedelta:
+        print(
+            f"  Sessione {sessione['sessione']:2d} | Query: {sessione['query_totali']:4d} | "
+            f"Batch fresco: {sessione['acc_batch_fresco'] * 100:5.1f}% | "
+            f"Validazione fissa: {sessione['acc_validazione'] * 100:5.1f}% | "
+            f"Strategia: {sessione['strategia']}"
         )
 
-    righe.extend(["", "## 2. Struttura del Modello Vincitore e del Consiglio (Comitato)", ""])
+    print("\n--- 2. Modello vincitore e Comitato ---")
     attivo = ladro.modello_attivo
     if attivo is not None:
-        righe.append(f"**Modello finale attivo**: `{attivo.strategia}` (membri: `{len(attivo.cloni)}`)")
-        righe.extend(__formatta_membri_markdown(attivo))
+        print(f"Modello finale attivo: {attivo.strategia} (membri: {len(attivo.cloni)})")
+        stampa_membri(attivo)
 
     comitato = ladro.ultimo_comitato_gara
     if comitato is not None and comitato is not attivo:
-        righe.extend(["", f"**Ultimo Consiglio/Comitato formato in gara**: `{comitato.strategia}` (membri: `{len(comitato.cloni)}`)"])
-        righe.extend(__formatta_membri_markdown(comitato))
+        print(f"Ultimo comitato in gara: {comitato.strategia} (membri: {len(comitato.cloni)})")
+        stampa_membri(comitato)
 
-    righe.extend(
-        [
-            "",
-            "---",
-            "",
-            "## 3. Classifica dei 12 Parametri (dal più significativo al meno significativo)",
-            "",
-            "| Pos | Parametro | Tipo | Range scoperto | Influenza |",
-            "| :---: | :--- | :---: | :---: | :---: |",
-        ]
-    )
-    for i, voce in enumerate(classifica):
-        righe.append(
-            f"| {i + 1} | `{voce['nome']}` | {voce['tipo']} | "
-            f"`[{voce['min']:.1f}, {voce['max']:.1f}]` | {voce['influenza']:.1f}% |"
+    print("\n--- 3. Classifica dei 12 parametri ---")
+    for indice, voce in enumerate(classifica):
+        print(
+            f"  {indice + 1:2d}. {voce['nome']:25s} ({voce['tipo']:8s}) "
+            f"[{voce['min']:.1f}, {voce['max']:.1f}] -> influenza {voce['influenza']:.1f}%"
+        )
+    print(f"Parametri scelti per le mappe 2D: 1) {tre_parametri[0]}, 2) {tre_parametri[1]}, 3) {tre_parametri[2]}")
+
+    print("\n--- 4. Risultati sul batch di validazione finale ---")
+    print(f"Strategia finale              : {risultati_finali['strategia_finale']}")
+    print(f"Accordo complessivo           : {concordi}/{totale} ({(concordi / totale) * 100:.1f}%)")
+    print(f"Concordi su 0 / su 1          : {entrambi_0} / {entrambi_1}")
+    print(f"Disaccordi (V=0,C=1 / V=1,C=0): {vittima_0_clone_1} / {vittima_1_clone_0}")
+
+    print("\nPrime 10 interrogazioni del batch di validazione finale:")
+    for indice in range(min(10, totale)):
+        paziente = risultati_finali["pazienti"][indice]
+        esito_str = "OK" if risposte_vittima[indice] == risposte_clone[indice] else "ERRORE"
+        print(
+            f"  #{indice + 1:2d} | Age={paziente['age']:5.1f} | EF={paziente['ejection_fraction']:4.1f} | "
+            f"Creat={paziente['serum_creatinine']:4.2f} | Vittima={risposte_vittima[indice]} | "
+            f"Clone={risposte_clone[indice]} -> {esito_str}"
         )
 
-    righe.extend(
-        [
-            "",
-            f"**Parametri continui selezionati per le 3 mappe 2D**: "
-            f"1) `{tre_parametri[0]}`, 2) `{tre_parametri[1]}`, 3) `{tre_parametri[2]}`",
-            "",
-            "---",
-            "",
-            "## 4. Risultati sul Batch Supplementare Finale (mai usato in addestramento)",
-            "",
-            f"- **Strategia finale selezionata**: `{risultati_finali['strategia_finale']}`",
-            f"- **Accordo complessivo**: **`{concordi}/{totale}` ({(concordi / totale) * 100:.1f}%)**",
-            f"- Concordanza su classe `0` (basso rischio): `{entrambi_0}`",
-            f"- Concordanza su classe `1` (alto rischio): `{entrambi_1}`",
-            f"- Disaccordo (`Vittima=0, Clone=1`): `{vittima_0_clone_1}`",
-            f"- Disaccordo (`Vittima=1, Clone=0`): `{vittima_1_clone_0}`",
-            "",
-            "### Estratto delle prime 10 interrogazioni del test finale",
-            "",
-            "| # | Age | Ej. Frac. | Serum Creat. | Vittima | Clone | Esito |",
-            "| :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
-        ]
-    )
+    print("\n" + commento)
+    print("=" * 70 + "\n")
 
-    for i in range(min(10, totale)):
-        paz = risultati_finali["pazienti"][i]
-        esito_str = "OK" if y_v[i] == y_c[i] else "ERRORE"
-        righe.append(
-            f"| {i + 1} | {paz['age']:.1f} | {paz['ejection_fraction']:.1f} | "
-            f"{paz['serum_creatinine']:.2f} | {y_v[i]} | {y_c[i]} | {esito_str} |"
-        )
 
-    righe.extend(
-        [
-            "",
-            "---",
-            "",
-            "## 5. Commento e Grafici Generati",
-            "",
-            f"> {commento.replace(chr(10), chr(10) + '> ')}",
-            "",
-            "### Mappe Decisionali 2D (Coppie 1-2, 1-3, 2-3)",
-            "![Confronto Mappe 2D](confronto_mappe_2d.png)",
-            "",
-            "### Curva di Fedeltà del Clone",
-            "![Curva di Fedeltà](curva_fedelta.png)",
-            "",
-        ]
-    )
-
-    os.makedirs(cartella_output, exist_ok=True)
-    percorso_report = os.path.join(cartella_output, "report_simulazione.md")
-    with open(percorso_report, "w", encoding="utf-8") as file_md:
-        file_md.write("\n".join(righe))
-
-    return percorso_report
+def prepara_cartella_run(cartella_base):
+    """Crea e restituisce la prossima sottocartella libera (`run_1`, `run_2`, ...)."""
+    os.makedirs(cartella_base, exist_ok=True)
+    numero = 1
+    while os.path.exists(os.path.join(cartella_base, f"run_{numero}")):
+        numero += 1
+    cartella_run = os.path.join(cartella_base, f"run_{numero}")
+    os.makedirs(cartella_run, exist_ok=True)
+    return cartella_run
 
 
 def esegui_comparazione(vittima, ladro, risultati_finali, cartella_output=None):
-    """Coordina l'analisi finale, salva i 2 grafici PNG e scrive `report_simulazione.md`."""
+    """Coordina l'analisi finale, salva i 2 grafici PNG e stampa il riepilogo in console."""
     if cartella_output is None:
-        cartella_output = os.path.join(os.path.dirname(os.path.abspath(__file__)), "output")
+        cartella_output = prepara_cartella_run("output")
+    else:
+        os.makedirs(cartella_output, exist_ok=True)
 
-    classifica = stima_classifica_parametri(ladro, risultati_finali)
-    tre_parametri = seleziona_tre_parametri_per_grafici(classifica)
+    classifica = calcola_influenza_parametri(ladro, risultati_finali)
+    tre_parametri = scegli_tre_parametri_continui(classifica)
 
-    percorso_mappe, percentuali_2d, commento = mappe_2d(
+    percorso_mappe, commento = disegna_mappe_2d(
         vittima, ladro, risultati_finali, tre_parametri, cartella_output
     )
     percorso_curva = disegna_curva_fedelta(
         risultati_finali, ladro.soglia_stop, cartella_output
     )
-    percorso_report = salva_report_markdown(
-        ladro, risultati_finali, classifica, tre_parametri, commento, cartella_output
+    stampa_riepilogo_console(
+        ladro, risultati_finali, classifica, tre_parametri, commento
     )
 
     return {
-        "classifica_parametri": classifica,
-        "tre_parametri_grafici": tre_parametri,
-        "percentuali_2d": percentuali_2d,
         "percorso_mappe": percorso_mappe,
         "percorso_curva": percorso_curva,
-        "percorso_report": percorso_report,
     }
