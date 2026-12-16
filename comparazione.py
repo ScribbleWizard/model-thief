@@ -239,15 +239,17 @@ def disegna_curva_fedelta(risultati_finali, soglia_stop, cartella_output):
 
 def stampa_membri(modello):
     """Stampa in console i dettagli dei singoli membri di un modello o comitato."""
+    mostra_peso = len(modello.cloni) > 1
     for indice, clone in enumerate(modello.cloni):
         info = clone.info_addestramento
         nomi_batch = ", ".join(info.get("batch", []))
+        testo_peso = f"peso voto {modello.pesi[indice] * 100:.1f}% | " if mostra_peso else ""
         print(
             f"  - Membro {indice + 1}: dati totali {info.get('n_totale', '?')} "
             f"(train {info.get('n_train', '?')}, test {info.get('n_test', '?')}) | "
             f"acc interna {info.get('acc_test', 0.0) * 100:.1f}% "
             f"(caso {info.get('prob_caso', 0.0) * 100:.1f}%) | "
-            f"peso voto {modello.pesi[indice] * 100:.1f}% | batch [{nomi_batch}]"
+            f"{testo_peso}batch [{nomi_batch}]"
         )
 
 
@@ -268,22 +270,37 @@ def stampa_riepilogo_console(ladro, risultati_finali, classifica, tre_parametri,
     vittima_1_clone_0 = int(np.sum((risposte_vittima == 1) & (risposte_clone == 0)))
     concordi = entrambi_0 + entrambi_1
 
+    tot_addestramento = tot_0 + tot_1
+    campioni_validazione = len(risultati_finali["y_vittima"])
+
     print("\n" + "=" * 70)
     print("RIEPILOGO SIMULAZIONE - LADRO DI MODELLI")
     print("=" * 70)
-    print(f"Seme casuale           : {risultati_finali.get('seme', ladro.seme)}")
-    print(f"Query sondaggio limiti : {ladro.query_sondaggio}")
-    print(f"Query attacco          : {ladro.query_attacco} (classe 0: {tot_0}, classe 1: {tot_1})")
-    print(f"Batch promossi         : {len(ladro.batch_validi)} su {len(ladro.tabelle_vittima) - 1} valutati")
-    print(f"Versioni salvate (Git) : {len(ladro.storia_fedelta)}")
+    print(f"Seme casuale                 : {risultati_finali.get('seme', ladro.seme)}")
+    print(
+        f"Query sondaggio limiti       : {ladro.query_sondaggio} "
+        f"(scoperta range min/max dei parametri)"
+    )
+    print(
+        f"Query attacco (al modello)   : {ladro.query_attacco} "
+        f"({tot_addestramento} addestramento [0: {tot_0}, 1: {tot_1}] + {campioni_validazione} validazione)"
+    )
+    print(f"Batch promossi               : {len(ladro.batch_validi)} su {len(ladro.tabelle_vittima) - 1} valutati")
+    print(f"Sessioni con modello attivo  : {len(ladro.storia_fedelta)}")
 
     print("\n--- 1. Sessioni di attacco ---")
     for sessione in ladro.storia_fedelta:
+        avvisi = []
+        if sessione.get("batch_scartato"):
+            avvisi.append(f"SCARTO batch {sessione['batch_scartato']}")
+        if sessione["strategia"].startswith("rollback_git"):
+            avvisi.append("SCARTO nuovi modelli")
+        testo_scarto = f"  <-- [{', '.join(avvisi)}]" if avvisi else ""
         print(
             f"  Sessione {sessione['sessione']:2d} | Query: {sessione['query_totali']:4d} | "
             f"Batch fresco: {sessione['acc_batch_fresco'] * 100:5.1f}% | "
             f"Validazione fissa: {sessione['acc_validazione'] * 100:5.1f}% | "
-            f"Strategia: {sessione['strategia']}"
+            f"Strategia: {sessione['strategia']}{testo_scarto}"
         )
 
     print("\n--- 2. Modello vincitore e Comitato ---")

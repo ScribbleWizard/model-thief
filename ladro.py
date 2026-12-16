@@ -133,7 +133,7 @@ class LadroDiModelli:
             "y": np.array(risposte_v, dtype=int),
         }
 
-    def __registra_e_verifica_stop(self, sessione, modello, acc_fresca):
+    def __registra_e_verifica_stop(self, sessione, modello, acc_fresca, batch_scartato=None):
         """
         Aggiorna il modello attivo, lo valuta sul batch fisso di validazione
         e restituisce (acc_validazione, stop_raggiunto).
@@ -150,6 +150,7 @@ class LadroDiModelli:
                 "acc_batch_fresco": acc_fresca,
                 "acc_validazione": acc_validazione,
                 "strategia": modello.strategia,
+                "batch_scartato": batch_scartato,
             }
         )
         stop = (not piatto_val) and batte_caso_val and acc_validazione >= self.soglia_stop
@@ -375,7 +376,10 @@ class LadroDiModelli:
 
             acc_validazione, stop = 0.0, False
             if miglior_modello is not None:
-                acc_validazione, stop = self.__registra_e_verifica_stop(sessione, miglior_modello, miglior_acc)
+                nome_scartato = None if esito_singolo["valido"] else tabella_precedente["nome"]
+                acc_validazione, stop = self.__registra_e_verifica_stop(
+                    sessione, miglior_modello, miglior_acc, batch_scartato=nome_scartato
+                )
 
             if stampa:
                 n_zero = int(np.sum(tabella_fresca["y"] == 0))
