@@ -19,18 +19,12 @@ ARCHITETTURA OOP:
 ================================================================================
 """
 
-import os
 import numpy as np
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
 
-# Individua automaticamente la cartella in cui si trova vittima.py, così il
-# file CSV viene trovato correttamente indipendentemente da dove si lancia Python.
-CARTELLA_CORRENTE = os.path.dirname(os.path.abspath(__file__))
-PERCORSO_DATASET_DEFAULT = os.path.join(
-    CARTELLA_CORRENTE, "heart_failure_clinical_records_dataset.csv"
-)
+PERCORSO_DATASET_DEFAULT = "heart_failure_clinical_records_dataset.csv"
 
 
 class Vittima:
@@ -98,7 +92,7 @@ class Vittima:
         }
 
         def __init__(self, percorso_dataset):
-            # 1) Caricamento del CSV numerico (skiprows=1 salta l'intestazione testuale)
+            # 1) Carica il CSV saltando la prima riga con i nomi delle colonne
             self.__dataset = np.loadtxt(percorso_dataset, delimiter=",", skiprows=1)
 
             # Separa la matrice degli input X (prime 12 colonne) dalle etichette y (13ª colonna)
@@ -154,7 +148,7 @@ class Vittima:
             Riceve il dizionario del paziente, controlla le chiavi presenti,
             sostituisce i parametri mancanti con le medie segrete e interroga la SVM.
             """
-            if not isinstance(dati_paziente, dict):
+            if type(dati_paziente) is not dict:
                 raise TypeError("I dati del paziente devono essere un dizionario.")
 
             # Controlla che non siano stati inseriti nomi di parametri inesistenti

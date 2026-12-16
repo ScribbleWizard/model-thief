@@ -6,3 +6,6 @@ venv/
 __pycache__/
 *.py[cod]
 *$py.class
+
+# Output generati dalle simulazioni
+output/

@@ -26,12 +26,9 @@ Il progetto simula il caso di una startup biomedicale che espone un servizio dia
 | `ladro.py` | Definisce `LadroDiModelli`, orchestrando il ciclo delle sessioni di attacco, l'adattamento dei batch, il versioning dei modelli e il test supplementare finale. |
 | `sondaggio.py` | Funzioni per la scoperta dei limiti tramite errori (`try / except`), generazione punti casuali e punti medi sul confine `0 ↔ 1`, e scelta mirata degli input. |
 | `cloni.py` | Definisce `CloneSingolo` (Rete Neurale), `ModelloComitato` (votazione pesata), il filtro di qualità 70/30 e la preparazione degli sfidanti per la gara. |
-| `comparazione.py` | Classifica i 12 parametri per influenza, stampa le tabelle finali e genera i grafici in `output/`. |
+| `comparazione.py` | Classifica i 12 parametri per influenza, stampa il riepilogo finale in console e genera i grafici PNG in `output/run_N/`. |
 | `heart_failure_clinical_records_dataset.csv` | Dataset clinico numerico (299 esempi, 12 feature + colonna target `DEATH_EVENT`). |
 | `requirements.txt` | Elenco delle librerie Python richieste (`numpy`, `matplotlib`, `scikit-learn`). |
-| `RIEPILOGO_LAVORO.md` | Documentazione completa del ragionamento progettuale, delle scelte tecniche e del funzionamento di ogni modulo per il gruppo di lavoro. |
-| `CARTELLONE_PRESENTAZIONE.md` | Contenuti sintetici organizzati a blocchi per la realizzazione del cartellone e dell'esposizione orale. |
-| `APPUNTI_MIGLIORAMENTI_E_CRITICITA.md` | Report critico finale su limiti attuali, possibili upgrade futuri, scalabilità su modelli grandi e approfondimenti tecnici. |
 
 ---
 
@@ -67,14 +64,14 @@ python main.py
 
 ## Output Generati
 
-Durante l'esecuzione, `main.py` mostra a terminale:
-1. Il log passo-passo delle sessioni di attacco e delle gare tra modelli;
-2. La tabella riassuntiva delle sessioni e la radiografia dei membri del Modello Vincitore e del Consiglio (Comitato);
-3. La classifica di influenza dei 12 parametri clinici (dal `1°` al `12°`) e l'esito sul **batch supplementare finale indipendente** (`93.3%` di fedeltà su pazienti completi a 12 parametri, con vincitore `comitato_3gruppi`).
+Al termine dell'esecuzione, `main.py` stampa a terminale il riepilogo completo della simulazione:
+1. Seme casuale, numero di interrogazioni effettuate e riepilogo di tutte le sessioni di attacco;
+2. Struttura del Modello Vincitore e dell'ultimo Comitato formato in gara;
+3. Classifica di influenza dei 12 parametri clinici (dal `1°` al `12°`) ed esito dettagliato sul **batch fisso di validazione finale**.
 
-Inoltre vengono salvati automaticamente nella cartella `output/`:
-- `output/confronto_mappe_2d.png`: confronto sovrapposto dei confini decisionali tra Vittima e Clone sulle 3 coppie dei parametri continui più significativi (`1-2`, `1-3`, `2-3`);
-- `output/curva_fedelta.png`: evoluzione della fedeltà al crescere del numero di interrogazioni effettuate.
+Inoltre vengono salvati automaticamente in una nuova sottocartella dedicata `output/run_N/` (senza sovrascrivere le esecuzioni precedenti):
+- `output/run_N/confronto_mappe_2d.png`: confronto sovrapposto dei confini decisionali tra Vittima e Clone sulle 3 coppie dei parametri continui più significativi (`1-2`, `1-3`, `2-3`);
+- `output/run_N/curva_fedelta.png`: evoluzione della fedeltà al crescere del numero di interrogazioni effettuate.
 
 ---
 

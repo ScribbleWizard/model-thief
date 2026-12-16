@@ -102,9 +102,9 @@ def cerca_limiti_con_errori(vittima, nome_parametro, tipo_noto):
         return {"tipo": "numerico", "min": 0.0, "max": 100.0, "medio": 50.0}, tentativi
 
     # Usa la stessa funzione `trova_bordo` verso il basso (-1) e verso l'alto (+1)
-    minimo, t_min = trova_bordo(vittima, nome_parametro, punto_valido, verso=-1)
-    massimo, t_max = trova_bordo(vittima, nome_parametro, punto_valido, verso=+1)
-    tentativi += t_min + t_max
+    minimo, tentativi_min = trova_bordo(vittima, nome_parametro, punto_valido, verso=-1)
+    massimo, tentativi_max = trova_bordo(vittima, nome_parametro, punto_valido, verso=+1)
+    tentativi += tentativi_min + tentativi_max
 
     info_scoperta = {
         "tipo": "numerico",
@@ -120,7 +120,7 @@ def scopri_limiti_parametri(vittima, parametri):
     Passo 0.1: legge prima i limiti presenti in `INFO_PUBBLICHE` senza sprecare
     query, e sonda con errori solo i parametri con limiti ancora ignoti.
     """
-    info_pubbliche = getattr(vittima, "INFO_PUBBLICHE", {})
+    info_pubbliche = vittima.INFO_PUBBLICHE
     limiti_parametri = {}
     query_sondaggio = 0
 
@@ -188,11 +188,11 @@ def genera_punto_medio_confine(parametri, limiti_parametri, esempi_zero, esempi_
     2. Aggiunge una piccola variazione casuale (tra 5% e 15% del range) su ogni valore.
     """
     if len(esempi_zero) > 0 and len(esempi_uno) > 0:
-        paz_0 = random.choice(esempi_zero)
-        paz_1 = random.choice(esempi_uno)
+        paziente_0 = random.choice(esempi_zero)
+        paziente_1 = random.choice(esempi_uno)
         base = []
         for i in range(len(parametri)):
-            base.append((paz_0[i] + paz_1[i]) / 2.0)
+            base.append((paziente_0[i] + paziente_1[i]) / 2.0)
     else:
         base = genera_punto_casuale(parametri, limiti_parametri)
 
@@ -255,8 +255,8 @@ def scegli_input_mirato(
     miglior_distanza_bordo = None
 
     for i in range(len(candidati)):
-        pred = 1 if prob_uno[i] >= 0.5 else 0
-        if pred == classe_cercata:
+        risposta = 1 if prob_uno[i] >= 0.5 else 0
+        if risposta == classe_cercata:
             distanza_bordo = abs(prob_uno[i] - 0.5)
             if miglior_distanza_bordo is None or distanza_bordo < miglior_distanza_bordo:
                 miglior_distanza_bordo = distanza_bordo
